@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 from abc import ABC, abstractmethod
 from typing import Any
@@ -33,6 +34,17 @@ class BaseAIProvider(ABC):
     @abstractmethod
     async def generate_structured(self, prompt: str, system_instruction: str | None = None, model: str | None = None) -> dict[str, Any]:
         """Generate structured JSON output from prompt."""
+
+    async def generate_chat(self, messages: list[dict[str, str]], model: str | None = None) -> str:
+        """Generate a multi-turn chat reply from OpenAI-style role/content messages."""
+        system_parts = [m["content"] for m in messages if m.get("role") == "system"]
+        system_instruction = "\n\n".join(system_parts) if system_parts else None
+        convo = "\n".join(
+            f"{m.get('role', 'user').capitalize()}: {m.get('content', '')}"
+            for m in messages
+            if m.get("role") != "system"
+        )
+        return await self.generate_text(prompt=convo, system_instruction=system_instruction, model=model)
 
 
 def clean_json_markdown(text: str) -> str:
@@ -163,21 +175,26 @@ class OllamaProvider(BaseAIProvider):
 
 
 class GroqProvider(BaseAIProvider):
-    """Groq Free Tier provider (ultra-fast, low-latency Llama inference)."""
+    """Groq Free Tier provider (ultra-fast, low-latency OpenAI-compatible inference)."""
+
+    DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 
     def __init__(self) -> None:
-        self.api_key = settings.GROQ_API_KEY
+        self.api_key = settings.GROQ_API_KEY or os.getenv("Api_key", "")
         self.base_url = "https://api.groq.com/openai/v1/chat/completions"
 
-    async def generate_text(self, prompt: str, system_instruction: str | None = None, model: str | None = None) -> str:
+    def _resolve_model(self, model: str | None = None) -> str:
+        """Resolve a valid Groq model name, ignoring Gemini defaults."""
+        candidate = model or settings.AI_MODEL_CHAT
+        if not candidate or candidate.startswith("gemini"):
+            return self.DEFAULT_GROQ_MODEL
+        return candidate
+
+    async def generate_chat(self, messages: list[dict[str, str]], model: str | None = None) -> str:
+        """Send multi-turn chat messages directly to Groq's OpenAI-compatible completions endpoint."""
         if not self.api_key:
             raise AIServiceError("GROQ_API_KEY is not configured.")
-        target_model = model or "llama-3.3-70b-versatile"
-        messages = []
-        if system_instruction:
-            messages.append({"role": "system", "content": system_instruction})
-        messages.append({"role": "user", "content": prompt})
-
+        target_model = self._resolve_model(model)
         payload = {
             "model": target_model,
             "messages": messages,
@@ -187,20 +204,29 @@ class GroqProvider(BaseAIProvider):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             try:
                 res = await client.post(self.base_url, json=payload, headers=headers)
                 if res.status_code == 429:
                     raise AIServiceRateLimitError("Groq rate limit reached.")
                 res.raise_for_status()
                 return res.json()["choices"][0]["message"]["content"]
+            except AIServiceError:
+                raise
             except Exception as e:
                 raise AIServiceError(f"Groq API error: {str(e)}") from e
+
+    async def generate_text(self, prompt: str, system_instruction: str | None = None, model: str | None = None) -> str:
+        messages: list[dict[str, str]] = []
+        if system_instruction:
+            messages.append({"role": "system", "content": system_instruction})
+        messages.append({"role": "user", "content": prompt})
+        return await self.generate_chat(messages, model=model)
 
     async def generate_structured(self, prompt: str, system_instruction: str | None = None, model: str | None = None) -> dict[str, Any]:
         if not self.api_key:
             raise AIServiceError("GROQ_API_KEY is not configured.")
-        target_model = model or "llama-3.3-70b-versatile"
+        target_model = self._resolve_model(model)
         sys_msg = (system_instruction or "") + "\nYou must return strictly valid JSON. Do not include markdown codeblocks or preamble."
         messages = [
             {"role": "system", "content": sys_msg},
@@ -216,7 +242,7 @@ class GroqProvider(BaseAIProvider):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             try:
                 res = await client.post(self.base_url, json=payload, headers=headers)
                 if res.status_code == 429:
@@ -224,6 +250,8 @@ class GroqProvider(BaseAIProvider):
                 res.raise_for_status()
                 raw = res.json()["choices"][0]["message"]["content"]
                 return json.loads(clean_json_markdown(raw))
+            except AIServiceError:
+                raise
             except Exception as e:
                 raise AIServiceError(f"Groq structured generation error: {str(e)}") from e
 
@@ -233,13 +261,17 @@ class AIService:
 
     def __init__(self) -> None:
         provider_name = settings.AI_PROVIDER.lower()
+        groq_key = settings.GROQ_API_KEY or os.getenv("Api_key", "")
         if provider_name == "ollama":
             self.provider: BaseAIProvider = OllamaProvider()
-        elif provider_name == "groq" or (not settings.GEMINI_API_KEY and settings.GROQ_API_KEY):
+        elif provider_name == "groq" or (not settings.GEMINI_API_KEY and groq_key):
             self.provider = GroqProvider()
         else:
             # Default to Gemini free tier
             self.provider = GeminiFreeProvider()
+
+    async def generate_chat(self, messages: list[dict[str, str]], model: str | None = None) -> str:
+        return await self.provider.generate_chat(messages, model)
 
     async def generate_text(self, prompt: str, system_instruction: str | None = None, model: str | None = None) -> str:
         return await self.provider.generate_text(prompt, system_instruction, model)

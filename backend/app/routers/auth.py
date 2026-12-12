@@ -34,7 +34,7 @@ def set_refresh_cookie(response: Response, raw_token: str) -> None:
         value=raw_token,
         httponly=True,
         secure=settings.SECURE_COOKIES,
-        samesite="strict",
+        samesite="none" if settings.SECURE_COOKIES else "lax",
         path=f"{settings.API_V1_PREFIX}/auth/refresh",
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
     )

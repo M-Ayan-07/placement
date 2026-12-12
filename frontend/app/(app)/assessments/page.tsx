@@ -53,17 +53,24 @@ export default function AssessmentsPage() {
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [startingSubcat, setStartingSubcat] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
+      setErrorMsg(null);
       try {
         const catRes = await api.get<CategoriesData>("/assessments/categories");
         setCategoriesData(catRes);
         const histRes = await api.get<HistoryItem[]>("/assessments/history");
         setHistoryItems(histRes);
-      } catch (err) {
+      } catch (err: unknown) {
         console.error("Failed to load assessments:", err);
+        setErrorMsg(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to load assessments. Please verify the backend server is running."
+        );
       } finally {
         setIsLoading(false);
       }
@@ -73,15 +80,28 @@ export default function AssessmentsPage() {
 
   const handleStartSession = async (category: string, subcategory: string) => {
     setStartingSubcat(subcategory);
+    setErrorMsg(null);
     try {
-      const res = await api.post<{ session_id: string }>("/assessments/sessions/start", {
+      const res = await api.post<{
+        session_id: string;
+        category: string;
+        subcategory: string;
+        time_limit_minutes: number;
+        questions: unknown[];
+      }>("/assessments/sessions/start", {
         category,
         subcategory,
         num_questions: 10,
       });
+      sessionStorage.setItem(`exam_${res.session_id}`, JSON.stringify(res));
       router.push(`/assessments/${res.session_id}/session`);
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Failed to start session:", err);
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : "Failed to start test session. Please verify the backend server is running."
+      );
       setStartingSubcat(null);
     }
   };
@@ -118,11 +138,17 @@ export default function AssessmentsPage() {
     <div className="space-y-6 max-w-5xl">
       {/* Header */}
       <div>
-        <h2 className="text-xl font-bold text-slate-900 tracking-tight">Diagnostic Assessments</h2>
+        <h2 className="text-xl font-bold text-foreground tracking-tight">Diagnostic Assessments</h2>
         <p className="text-sm text-muted-foreground">
           Timed screening tests designed to match campus recruitment rounds and identify your weak topics.
         </p>
       </div>
+
+      {errorMsg && (
+        <div className="p-3 rounded-md border border-destructive/30 bg-destructive/10 text-destructive text-xs">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex border-b border-border space-x-4 sm:space-x-6 text-xs sm:text-sm overflow-x-auto flex-nowrap">
@@ -283,7 +309,7 @@ export default function AssessmentsPage() {
             {historyItems.length === 0 ? (
               <div className="text-center py-10 space-y-2">
                 <History className="h-8 w-8 text-muted-foreground mx-auto" />
-                <p className="text-sm font-medium text-slate-800">No assessments taken yet</p>
+                <p className="text-sm font-medium text-foreground">No assessments taken yet</p>
                 <p className="text-xs text-muted-foreground">
                   Take a 15-minute diagnostic test to establish your baseline readiness score.
                 </p>
@@ -294,7 +320,7 @@ export default function AssessmentsPage() {
                   <div key={item.session_id} className="py-3.5 flex items-center justify-between">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-900 capitalize">
+                        <span className="text-sm font-semibold text-foreground capitalize">
                           {item.subcategory.replace("_", " ")}
                         </span>
                         <Badge

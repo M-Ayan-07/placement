@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useAuth, User } from "@/components/layout/providers/auth-provider";
+import { useAuth, type User } from "@/components/layout/providers/auth-provider";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Target, CheckCircle2, AlertCircle, X, Plus, Save } from "lucide-react";
+import { Target, CheckCircle2, AlertCircle, X, Plus, Save, User as UserIcon } from "lucide-react";
 import { PREDEFINED_JOB_ROLES } from "@/lib/constants";
 
 export default function ProfilePage() {
@@ -188,7 +188,7 @@ export default function ProfilePage() {
               : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
-          <User className="h-4 w-4" />
+          <UserIcon className="h-4 w-4" />
           Academic & Personal Details
         </button>
 

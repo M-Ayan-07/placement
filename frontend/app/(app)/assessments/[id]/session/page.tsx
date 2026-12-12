@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -37,26 +37,31 @@ export default function AssessmentSessionPage() {
   const [secondsRemaining, setSecondsRemaining] = useState(15 * 60);
   const [startTime] = useState<number>(Date.now());
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   useEffect(() => {
-    // If questions were saved or we load from backend
-    // Since start_session returns questions, let's store them in sessionStorage or re-fetch
+    // Load questions cached when starting the session from /assessments
     const cachedData = sessionStorage.getItem(`exam_${sessionId}`);
     if (cachedData) {
       try {
         const parsed = JSON.parse(cachedData);
-        setQuestions(parsed.questions || []);
-        setSubcategory(parsed.subcategory || "");
-        setIsLoading(false);
-        return;
+        if (Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+          setQuestions(parsed.questions);
+          setSubcategory(parsed.subcategory || "");
+          if (parsed.time_limit_minutes) {
+            setSecondsRemaining(parsed.time_limit_minutes * 60);
+          }
+          setIsLoading(false);
+          return;
+        }
       } catch {
         // Fallback
       }
     }
 
-    // If not cached, start session with same category or load
+    // If not cached (or empty), start a fallback session
     async function loadFallback() {
       try {
         const res = await api.post<SessionData>("/assessments/sessions/start", {
@@ -64,16 +69,26 @@ export default function AssessmentSessionPage() {
           subcategory: "dsa",
           num_questions: 10,
         });
-        setQuestions(res.questions);
-        setSubcategory(res.subcategory);
-      } catch (err) {
+        setQuestions(res.questions || []);
+        setSubcategory(res.subcategory || "");
+        if (res.time_limit_minutes) {
+          setSecondsRemaining(res.time_limit_minutes * 60);
+        }
+      } catch (err: unknown) {
         console.error("Failed to load session:", err);
+        setLoadError(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to load assessment questions. Please ensure the backend server is running on port 8000."
+        );
       } finally {
         setIsLoading(false);
       }
     }
     loadFallback();
   }, [sessionId]);
+
+  const handleSubmitRef = useRef<() => void>(() => {});
 
   // Countdown Timer
   useEffect(() => {
@@ -83,7 +98,7 @@ export default function AssessmentSessionPage() {
       setSecondsRemaining((prev) => {
         if (prev <= 1) {
           clearInterval(timer);
-          handleSubmitTest();
+          handleSubmitRef.current();
           return 0;
         }
         return prev - 1;
@@ -124,6 +139,8 @@ export default function AssessmentSessionPage() {
     }
   };
 
+  handleSubmitRef.current = handleSubmitTest;
+
   const formatTime = (secs: number) => {
     const mins = Math.floor(secs / 60);
     const rem = secs % 60;
@@ -143,8 +160,10 @@ export default function AssessmentSessionPage() {
 
   if (questions.length === 0) {
     return (
-      <div className="text-center py-20">
-        <p className="text-sm text-muted-foreground">No questions found for this session.</p>
+      <div className="text-center py-20 space-y-3">
+        <p className="text-sm text-muted-foreground">
+          {loadError || "No questions found for this session."}
+        </p>
         <Button onClick={() => router.push("/assessments")} className="mt-4">
           Back to Assessments
         </Button>
@@ -194,7 +213,7 @@ export default function AssessmentSessionPage() {
         </CardHeader>
 
         <CardContent className="pt-6 space-y-6">
-          <p className="text-base font-medium text-slate-900 leading-relaxed">{currentQ.question}</p>
+          <p className="text-base font-medium text-foreground leading-relaxed">{currentQ.question}</p>
 
           {/* Options */}
           <div className="space-y-2.5">
@@ -206,15 +225,15 @@ export default function AssessmentSessionPage() {
                   onClick={() => handleSelectOption(idx)}
                   className={`flex items-center gap-3 p-3.5 rounded-lg border text-sm cursor-pointer transition-colors ${
                     isSelected
-                      ? "border-primary bg-primary-50/50 text-slate-900 font-medium"
-                      : "border-border hover:bg-slate-50 text-slate-800"
+                      ? "border-primary bg-primary/10 text-foreground font-medium"
+                      : "border-border bg-card hover:bg-muted/60 text-foreground"
                   }`}
                 >
                   <div
                     className={`h-5 w-5 rounded-full border flex items-center justify-center text-xs font-mono shrink-0 ${
                       isSelected
                         ? "border-primary bg-primary text-primary-foreground font-bold"
-                        : "border-slate-300 text-slate-500"
+                        : "border-muted-foreground/40 text-muted-foreground"
                     }`}
                   >
                     {String.fromCharCode(65 + idx)}
@@ -283,8 +302,8 @@ export default function AssessmentSessionPage() {
                   isCurrent
                     ? "border-primary bg-primary text-primary-foreground font-bold ring-2 ring-primary/20"
                     : isAnswered
-                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                    : "border-border bg-slate-50 text-slate-600 hover:bg-slate-100"
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "border-border bg-muted/50 text-muted-foreground hover:bg-muted"
                 }`}
               >
                 {idx + 1}
@@ -310,7 +329,7 @@ export default function AssessmentSessionPage() {
                 <strong className="text-foreground">{questions.length}</strong> questions.
               </p>
               {answeredCount < questions.length && (
-                <p className="text-amber-700 text-xs bg-amber-50 p-2 rounded border border-amber-200">
+                <p className="text-amber-700 dark:text-amber-300 text-xs bg-amber-500/10 p-2 rounded border border-amber-500/30">
                   Unanswered questions will be scored as 0 marks.
                 </p>
               )}

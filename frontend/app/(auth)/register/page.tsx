@@ -46,22 +46,27 @@ export default function RegisterPage() {
     setIsLoading(true);
 
     try {
-      const res = await api.post<RegisterResponseData>("/auth/register", {
+      await api.post("/auth/register", {
         full_name: fullName,
         email,
         password,
       });
 
-      if (res && res.access_token && res.user) {
-        login(res.access_token, res.user);
+      const loginRes = await api.post<RegisterResponseData>("/auth/login", {
+        email,
+        password,
+      });
+
+      if (loginRes && loginRes.access_token && loginRes.user) {
+        login(loginRes.access_token, loginRes.user);
         setSuccessMsg("Account created successfully! Launching your workspace...");
         setTimeout(() => {
           router.replace("/dashboard");
         }, 500);
       } else {
-        setSuccessMsg("Registration successful! Launching workspace...");
+        setSuccessMsg("Account created! Redirecting to sign in...");
         setTimeout(() => {
-          router.replace("/dashboard");
+          router.replace("/login");
         }, 500);
       }
     } catch (err: unknown) {

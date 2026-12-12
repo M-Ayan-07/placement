@@ -7,8 +7,8 @@ from sqlalchemy.orm import selectinload
 
 from app.models.chat import ChatMessage, ChatSession
 from app.models.activity import ActivityLog
-from app.services.ai_service import get_ai_service, AIServiceError
-from app.services.prompts import CHATBOT_SYSTEM_PROMPT
+from app.services.ai_service import AIService, AIServiceError, get_ai_service
+from app.services.prompts import CHATBOT_SUMMARIZE_PROMPT, CHATBOT_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
 
@@ -266,6 +266,39 @@ async def get_session_by_id(db: AsyncSession, user_id: str, session_id: str) -> 
     return result.scalar_one_or_none()
 
 
+async def _build_chat_messages(
+    history: list[ChatMessage],
+    current_message: str,
+    ai_service: AIService,
+) -> list[dict[str, str]]:
+    """Build multi-turn chat messages, summarizing early turns when history grows long."""
+    messages: list[dict[str, str]] = [{"role": "system", "content": CHATBOT_SYSTEM_PROMPT}]
+    formatted_history = [{"role": m.role, "content": m.content} for m in history]
+
+    if len(formatted_history) > 8:
+        early_msgs = formatted_history[:-6]
+        recent_msgs = formatted_history[-6:]
+        try:
+            summary_text = await ai_service.generate_chat(
+                [{"role": "system", "content": CHATBOT_SUMMARIZE_PROMPT}, *early_msgs]
+            )
+            messages.append(
+                {
+                    "role": "system",
+                    "content": f"Summary of earlier conversation:\n{summary_text.strip()}",
+                }
+            )
+        except AIServiceError:
+            # Trim silently if summarization fails so the main chat still proceeds
+            pass
+        messages.extend(recent_msgs)
+    else:
+        messages.extend(formatted_history)
+
+    messages.append({"role": "user", "content": current_message})
+    return messages
+
+
 async def send_message(
     db: AsyncSession,
     user_id: str,
@@ -286,24 +319,13 @@ async def send_message(
     db.add(user_msg)
     await db.flush()
 
-    # Build context from recent messages
-    recent_history = [m for m in session.messages if m.id != user_msg.id][-8:]
-    conversation_context = "\n".join(
-        f"{m.role.capitalize()}: {m.content}" for m in recent_history
-    )
-    prompt = (
-        f"You are conversing with a student preparing for campus placements.\n\n"
-        f"Conversation History:\n{conversation_context}\n\n"
-        f"Student's Current Query:\n{content.strip()}\n\n"
-        f"Provide a helpful, direct, context-aware, and actionable response addressing the student's question."
-    )
-
+    history_messages = [m for m in session.messages if m.id != user_msg.id]
+    recent_history = history_messages[-8:]
     ai_service = get_ai_service()
+
     try:
-        reply_text = await ai_service.generate_text(
-            prompt=prompt,
-            system_instruction=CHATBOT_SYSTEM_PROMPT,
-        )
+        messages = await _build_chat_messages(history_messages, content.strip(), ai_service)
+        reply_text = await ai_service.generate_chat(messages=messages)
     except AIServiceError as e:
         logger.warning("AI Service error in chat: %s. Using dynamic placement guidance fallback.", str(e))
         reply_text = _get_dynamic_coaching_response(content, recent_history)

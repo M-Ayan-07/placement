@@ -69,6 +69,8 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   // If unauthorized and we had a token, attempt silent token refresh once
   if (response.status === 401 && !endpoint.includes("/auth/")) {
+    let newToken: string | null = null;
+
     if (!isRefreshing) {
       isRefreshing = true;
       try {
@@ -80,10 +82,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
         if (refreshRes.ok) {
           const data = await refreshRes.json();
-          setAccessToken(data.access_token);
-          onRefreshed(data.access_token);
+          newToken = data.access_token;
+          setAccessToken(newToken);
+          onRefreshed(newToken ?? "");
         } else {
           setAccessToken(null);
+          onRefreshed("");
           // Redirect to login on hard auth failure if in browser
           if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
             window.location.href = "/login";
@@ -93,12 +97,16 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       } finally {
         isRefreshing = false;
       }
+    } else {
+      // Wait for the in-flight refresh to finish and retry
+      newToken = await new Promise<string>((resolve) => {
+        addRefreshSubscriber((token) => resolve(token));
+      });
     }
 
-    // Wait for the refresh to finish and retry
-    const newToken = await new Promise<string>((resolve) => {
-      addRefreshSubscriber((token) => resolve(token));
-    });
+    if (!newToken) {
+      throw new Error("Session expired. Please log in again.");
+    }
 
     headers.set("Authorization", `Bearer ${newToken}`);
     response = await fetch(url, { ...options, headers });

@@ -47,6 +47,7 @@ frontend/.next/
 frontend/out/
 out/
 .vercel
+*.tsbuildinfo
 
 # Logs
 *.log

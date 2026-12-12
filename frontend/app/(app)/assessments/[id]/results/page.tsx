@@ -158,7 +158,7 @@ export default function AssessmentResultsPage() {
 
       {/* Question Review Breakdown */}
       <div className="space-y-4">
-        <h3 className="text-sm font-semibold text-slate-900 tracking-tight">Question-by-Question Review</h3>
+        <h3 className="text-sm font-semibold text-foreground tracking-tight">Question-by-Question Review</h3>
 
         <div className="space-y-4">
           {result.breakdown.map((q, idx) => (
@@ -174,7 +174,7 @@ export default function AssessmentResultsPage() {
                   </div>
                   <div>
                     <span className="text-xs font-mono text-muted-foreground">Question {idx + 1}</span>
-                    <p className="text-sm font-medium text-slate-900 pt-1 leading-relaxed">{q.question}</p>
+                    <p className="text-sm font-medium text-foreground pt-1 leading-relaxed">{q.question}</p>
                   </div>
                 </div>
 
@@ -190,11 +190,11 @@ export default function AssessmentResultsPage() {
                     const isSelected = q.selected_option === optIdx;
                     const isCorrect = q.correct_option === optIdx;
 
-                    let rowStyle = "border-border text-slate-600 bg-white";
+                    let rowStyle = "border-border text-foreground bg-card";
                     if (isCorrect) {
-                      rowStyle = "border-emerald-300 bg-emerald-50 text-emerald-900 font-medium";
+                      rowStyle = "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium";
                     } else if (isSelected && !isCorrect) {
-                      rowStyle = "border-red-300 bg-red-50 text-red-900 line-through";
+                      rowStyle = "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 line-through";
                     }
 
                     return (
@@ -203,9 +203,9 @@ export default function AssessmentResultsPage() {
                           <span className="font-mono font-bold text-[11px]">{String.fromCharCode(65 + optIdx)}.</span>
                           <span>{opt}</span>
                         </div>
-                        {isCorrect && <span className="text-[10px] font-semibold text-emerald-700">Correct Answer</span>}
+                        {isCorrect && <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">Correct Answer</span>}
                         {isSelected && !isCorrect && (
-                          <span className="text-[10px] font-semibold text-red-700">Your Selection</span>
+                          <span className="text-[10px] font-semibold text-red-700 dark:text-red-400">Your Selection</span>
                         )}
                       </div>
                     );
@@ -214,8 +214,8 @@ export default function AssessmentResultsPage() {
 
                 {/* Explanation */}
                 {q.explanation && (
-                  <div className="ml-8 p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
-                    <span className="font-semibold text-slate-900">Concept Explanation:</span>
+                  <div className="ml-8 p-3 rounded-md bg-muted/50 border border-border text-xs text-muted-foreground space-y-1">
+                    <span className="font-semibold text-foreground">Concept Explanation:</span>
                     <p>{q.explanation}</p>
                   </div>
                 )}

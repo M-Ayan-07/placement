@@ -1,3 +1,8 @@
+import os
+
+# Always isolate tests from the live/Supabase database in .env
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./test_placement.db"
+
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from app.db.base import Base

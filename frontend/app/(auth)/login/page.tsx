@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/components/layout/providers/auth-provider";
+import { useAuth, type User } from "@/components/layout/providers/auth-provider";
 import { ThemeToggle } from "@/components/layout/providers/theme-provider";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ export default function LoginPage() {
     try {
       const data = await api.post<{
         access_token: string;
-        user: any;
+        user: User;
       }>("/auth/login", { email, password });
 
       login(data.access_token, data.user);
