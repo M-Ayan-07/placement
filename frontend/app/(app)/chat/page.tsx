@@ -16,6 +16,73 @@ const QUICK_PROMPTS = [
   "Give me an example of answering a behavioral question using the STAR method.",
 ];
 
+function renderInline(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={i} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code key={i} className="px-1 py-0.5 rounded bg-muted font-mono text-xs">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return part;
+  });
+}
+
+function FormattedMessage({ content }: { content: string }) {
+  const lines = content.replace(/<br\s*\/?>/gi, "\n").split("\n");
+  return (
+    <div className="space-y-1.5 leading-relaxed">
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line || line === "---") return <div key={idx} className="h-1" />;
+        if (line.startsWith("### ")) {
+          return (
+            <h4 key={idx} className="font-semibold text-sm pt-1">
+              {renderInline(line.slice(4))}
+            </h4>
+          );
+        }
+        if (line.startsWith("## ")) {
+          return (
+            <h3 key={idx} className="font-bold text-sm pt-1.5">
+              {renderInline(line.slice(3))}
+            </h3>
+          );
+        }
+        if (line.startsWith("- ") || line.startsWith("* ")) {
+          return (
+            <div key={idx} className="flex gap-2 pl-1">
+              <span className="text-primary font-bold">•</span>
+              <span>{renderInline(line.slice(2))}</span>
+            </div>
+          );
+        }
+        if (/^\d+\.\s/.test(line)) {
+          const match = line.match(/^(\d+\.)\s(.*)$/);
+          if (match) {
+            return (
+              <div key={idx} className="flex gap-2 pl-1">
+                <span className="font-semibold text-primary shrink-0">{match[1]}</span>
+                <span>{renderInline(match[2])}</span>
+              </div>
+            );
+          }
+        }
+        return <p key={idx}>{renderInline(line)}</p>;
+      })}
+    </div>
+  );
+}
+
 export default function ChatPage() {
   const queryClient = useQueryClient();
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
@@ -277,7 +344,7 @@ export default function ChatPage() {
                       : "bg-muted/50 border border-border text-foreground"
                   }`}
                 >
-                  <p className="whitespace-pre-line">{msg.content}</p>
+                  <FormattedMessage content={msg.content} />
                   <div
                     className={`mt-1.5 text-[10px] ${
                       isUser ? "text-primary-foreground/70 text-right" : "text-muted-foreground"
